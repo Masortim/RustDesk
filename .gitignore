@@ -1,0 +1,6 @@
+# Local build and downloaded artifacts
+/dist/
+/artifacts/
+/build/
+*.zip
+*.exe
