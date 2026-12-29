@@ -292,12 +292,21 @@ jobs:
         run: |
           $versionLine = Get-Content ./Cargo.toml | Select-String '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
           $version = $versionLine.Matches[0].Groups[1].Value
-          $packer = Join-Path $PWD 'libs/portable/target/release/rustdesk-portable-packer.exe'
-          if (-not (Test-Path $packer)) { throw "Portable packer was not produced: $packer" }
+          # libs/portable is a member of the root Cargo workspace, so Cargo
+          # normally writes the packer to ./target/release. Keep a fallback for
+          # refs where it is built as a standalone workspace instead.
+          $packer = Get-ChildItem -Path ./target -Recurse -Filter rustdesk-portable-packer.exe -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $packer) {
+            $packer = Get-ChildItem -Path ./libs/portable/target -Recurse -Filter rustdesk-portable-packer.exe -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+          }
+          if (-not $packer) { throw "Portable packer was not produced under target directories" }
+          Write-Host "Portable packer: $($packer.FullName)"
           $dist = Join-Path $PWD 'dist'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           $outputExe = Join-Path $dist "rustdesk-$version-x86_64-portable.exe"
-          Copy-Item -Force $packer $outputExe
+          Copy-Item -Force $packer.FullName $outputExe
           $hash = (Get-FileHash $outputExe -Algorithm SHA256).Hash
           Set-Content -Path (Join-Path $dist 'SHA256SUMS.txt') -Value "$hash  $(Split-Path $outputExe -Leaf)" -Encoding ascii
           $buildInfo = @(
