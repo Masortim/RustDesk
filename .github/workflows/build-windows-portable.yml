@@ -127,18 +127,19 @@ jobs:
           persist-credentials: false
 
       # The workspace root must stay the upstream tree (all later steps assume
-      # it), so check out this repository outside the workspace and apply the
-      # fixes kept here on top of the upstream source.
+      # it), so check out this repository into a subdirectory (checkout does
+      # not allow paths outside the workspace) and apply the fixes kept here
+      # on top of the upstream source.
       - name: Checkout build patches from this repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          path: ${{ runner.temp }}/build-patches-src
+          path: build-patches-src
           persist-credentials: false
 
       - name: Apply secure TCP timeout fallback patch
         shell: bash
         run: |
-          patch_file="$RUNNER_TEMP/build-patches-src/patches/secure-tcp-read-timeout-fallback.patch"
+          patch_file="build-patches-src/patches/secure-tcp-read-timeout-fallback.patch"
           marker="No key exchange from the rendezvous server"
           if git apply --check "$patch_file"; then
             git apply "$patch_file"
