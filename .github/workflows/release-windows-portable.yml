@@ -6,12 +6,12 @@ on:
       run_id:
         description: Actions run containing rustdesk-windows-portable-x86_64
         required: true
-        default: "52655325553"
+        default: "52715631598"
         type: string
       tag:
         description: Git tag for the release
         required: true
-        default: "v1.5.5-portable"
+        default: "v1.5.5-portable-fix1"
         type: string
   push:
     paths:
@@ -31,10 +31,11 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       GH_TOKEN: ${{ github.token }}
-      ARTIFACT_RUN_ID: ${{ inputs.run_id || '52655325553' }}
-      RELEASE_TAG: ${{ inputs.tag || 'v1.5.5-portable' }}
-      # Publish the binary built from the merged main commit.
-      RELEASE_TARGET: 28360db892c756d25763616c7a4912d9dec196cc
+      ARTIFACT_RUN_ID: ${{ inputs.run_id || '52715631598' }}
+      RELEASE_TAG: ${{ inputs.tag || 'v1.5.5-portable-fix1' }}
+      # Run 52715631598 built commit 6256cc2, merged into main as 9da5b88
+      # (identical tree), so this is the main commit the binary was built from.
+      RELEASE_TARGET: 9da5b88380a893ddbec94a58bcd5b5892282a6c3
     steps:
       - name: Download the portable artifact on the runner
         run: |
@@ -90,5 +91,5 @@ jobs:
             "$RELEASE_ARTIFACT_DIR/BUILD-INFO.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_TARGET" \
-            --title "RustDesk 1.5.5 Windows x64 Portable" \
-            --notes "Portable Windows x64 build of RustDesk 1.5.5. Includes the portable executable, SHA256SUMS.txt and BUILD-INFO.txt. This build is unsigned; Windows SmartScreen may show a warning. Portable mode does not install a Windows service; see the source repository README for details."
+            --title "RustDesk 1.5.5 Windows x64 Portable (secure TCP fix)" \
+            --notes "Portable Windows x64 build of RustDesk 1.5.5 with the secure TCP timeout fallback fix included (patches/secure-tcp-read-timeout-fallback.patch): a rendezvous server that never opens the key exchange (e.g. open-source hbbs) no longer aborts the connection with 'Failed to secure tcp: deadline has elapsed'; the client falls back to the pre-exchange flow instead. Servers that offer the key exchange (public servers / Server Pro) are unaffected. Includes the portable executable, SHA256SUMS.txt and BUILD-INFO.txt. This build is unsigned; Windows SmartScreen may show a warning. Portable mode does not install a Windows service; see the source repository README for details."
