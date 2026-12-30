@@ -1,0 +1,94 @@
+name: Publish Windows portable RustDesk release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Actions run containing rustdesk-windows-portable-x86_64
+        required: true
+        default: "52655325553"
+        type: string
+      tag:
+        description: Git tag for the release
+        required: true
+        default: "v1.5.5-portable"
+        type: string
+  push:
+    paths:
+      - ".github/workflows/release-windows-portable.yml"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-windows-portable-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish portable Windows release
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ARTIFACT_RUN_ID: ${{ inputs.run_id || '52655325553' }}
+      RELEASE_TAG: ${{ inputs.tag || 'v1.5.5-portable' }}
+      # Publish the binary built from the merged main commit.
+      RELEASE_TARGET: 28360db892c756d25763616c7a4912d9dec196cc
+    steps:
+      - name: Download the portable artifact on the runner
+        run: |
+          gh run download "$ARTIFACT_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name rustdesk-windows-portable-x86_64 \
+            --dir release-download
+
+      - name: Verify the release files and checksum
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import os
+
+          executables = list(Path("release-download").rglob("rustdesk-*-portable.exe"))
+          if len(executables) != 1:
+              raise SystemExit(f"Expected one portable executable, found: {executables}")
+          executable = executables[0]
+          artifact_dir = executable.parent
+          print("Artifact files:")
+          for path in sorted(artifact_dir.iterdir()):
+              print(f"  {path.name} ({path.stat().st_size} bytes)")
+
+          checksum_file = artifact_dir / "SHA256SUMS.txt"
+          metadata_file = artifact_dir / "BUILD-INFO.txt"
+          if not checksum_file.is_file() or not metadata_file.is_file():
+              raise SystemExit("SHA256SUMS.txt or BUILD-INFO.txt is missing")
+          lines = checksum_file.read_text().splitlines()
+          if not lines or not lines[0].split():
+              raise SystemExit("SHA256SUMS.txt is empty")
+          expected = lines[0].split()[0].lower()
+          actual = hashlib.sha256(executable.read_bytes()).hexdigest()
+          print(f"Expected SHA-256: {expected}")
+          print(f"Actual SHA-256:   {actual}")
+          if expected != actual:
+              raise SystemExit("Checksum mismatch")
+
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"RELEASE_EXECUTABLE={executable}\n")
+              env.write(f"RELEASE_ARTIFACT_DIR={artifact_dir}\n")
+          PY
+
+      - name: Create the GitHub release
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; skipping duplicate publication."
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" \
+            "$RELEASE_EXECUTABLE" \
+            "$RELEASE_ARTIFACT_DIR/SHA256SUMS.txt" \
+            "$RELEASE_ARTIFACT_DIR/BUILD-INFO.txt" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$RELEASE_TARGET" \
+            --title "RustDesk 1.5.5 Windows x64 Portable" \
+            --notes "Portable Windows x64 build of RustDesk 1.5.5. Includes the portable executable, SHA256SUMS.txt and BUILD-INFO.txt. This build is unsigned; Windows SmartScreen may show a warning. Portable mode does not install a Windows service; see the source repository README for details."
