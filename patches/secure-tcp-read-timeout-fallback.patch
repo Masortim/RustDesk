@@ -1,0 +1,38 @@
+diff --git a/src/common.rs b/src/common.rs
+index b017dd1..2cae2ec 100644
+--- a/src/common.rs
++++ b/src/common.rs
+@@ -2310,14 +2310,30 @@ async fn secure_tcp_impl(conn: &mut Stream, key: &str, log_on_success: bool) ->
+ }
+ 
+ /// The server's key exchange on `conn`. `Ok(true)` once the stream is encrypted. `Ok(false)`
+-/// when the server sent something else first, nothing parseable, or closed: `secure_tcp`
+-/// tolerates that for servers from before the exchange, `secure_tcp_required` does not.
++/// when the server sent something else first, nothing parseable, nothing at all within
++/// `READ_TIMEOUT`, or closed: `secure_tcp` tolerates that for servers from before the
++/// exchange, `secure_tcp_required` does not.
+ async fn key_exchange(conn: &mut Stream, key: &str, log_on_success: bool) -> ResultType<bool> {
+     let rs_pk = get_rs_pk(key);
+     let Some(rs_pk) = rs_pk else {
+         bail!("Handshake failed: invalid public key from rendezvous server");
+     };
+-    match timeout(READ_TIMEOUT, conn.next()).await? {
++    // No message within READ_TIMEOUT means the server never opens the exchange (open-source
++    // hbbs waits for the client's first frame while the client waits for its KeyExchange):
++    // report it like the other "nothing usable arrived" outcomes below instead of aborting
++    // with the elapsed-deadline error, so `secure_tcp` keeps its plaintext fallback for such
++    // servers and `secure_tcp_required` refuses through the `Ok(false)` path.
++    let first_msg = match timeout(READ_TIMEOUT, conn.next()).await {
++        Ok(msg) => msg,
++        Err(_) => {
++            log::warn!(
++                "No key exchange from the rendezvous server within {}s; continuing without securing the connection",
++                READ_TIMEOUT / 1000
++            );
++            return Ok(false);
++        }
++    };
++    match first_msg {
+         Some(Ok(bytes)) => {
+             if let Ok(msg_in) = RendezvousMessage::parse_from_bytes(&bytes) {
+                 match msg_in.union {
