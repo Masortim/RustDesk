@@ -45,17 +45,45 @@ jobs:
 
       - name: Verify the release files and checksum
         run: |
-          artifact_dir="release-download/rustdesk-windows-portable-x86_64"
-          test -f "$artifact_dir/rustdesk-1.5.5-x86_64-portable.exe"
-          test -f "$artifact_dir/SHA256SUMS.txt"
-          test -f "$artifact_dir/BUILD-INFO.txt"
-          cd "$artifact_dir"
-          sed 's/\r$//' SHA256SUMS.txt | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import os
+
+          executables = list(Path("release-download").rglob("rustdesk-*-portable.exe"))
+          if len(executables) != 1:
+              raise SystemExit(f"Expected one portable executable, found: {executables}")
+          executable = executables[0]
+          artifact_dir = executable.parent
+          print("Artifact files:")
+          for path in sorted(artifact_dir.iterdir()):
+              print(f"  {path.name} ({path.stat().st_size} bytes)")
+
+          checksum_file = artifact_dir / "SHA256SUMS.txt"
+          metadata_file = artifact_dir / "BUILD-INFO.txt"
+          if not checksum_file.is_file() or not metadata_file.is_file():
+              raise SystemExit("SHA256SUMS.txt or BUILD-INFO.txt is missing")
+          lines = checksum_file.read_text().splitlines()
+          if not lines or not lines[0].split():
+              raise SystemExit("SHA256SUMS.txt is empty")
+          expected = lines[0].split()[0].lower()
+          actual = hashlib.sha256(executable.read_bytes()).hexdigest()
+          print(f"Expected SHA-256: {expected}")
+          print(f"Actual SHA-256:   {actual}")
+          if expected != actual:
+              raise SystemExit("Checksum mismatch")
+
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"RELEASE_EXECUTABLE={executable}\n")
+              env.write(f"RELEASE_ARTIFACT_DIR={artifact_dir}\n")
+          PY
 
       - name: Create the GitHub release
         run: |
-          cd release-download/rustdesk-windows-portable-x86_64
-          gh release create "$RELEASE_TAG" ./* \
+          gh release create "$RELEASE_TAG" \
+            "$RELEASE_EXECUTABLE" \
+            "$RELEASE_ARTIFACT_DIR/SHA256SUMS.txt" \
+            "$RELEASE_ARTIFACT_DIR/BUILD-INFO.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_TARGET" \
             --title "RustDesk 1.5.5 Windows x64 Portable" \
