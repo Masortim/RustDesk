@@ -127,18 +127,18 @@ jobs:
           persist-credentials: false
 
       # The workspace root must stay the upstream tree (all later steps assume
-      # it), so check out this repository into a separate directory and apply
-      # the fixes kept here on top of the upstream source.
+      # it), so check out this repository outside the workspace and apply the
+      # fixes kept here on top of the upstream source.
       - name: Checkout build patches from this repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          path: build-patches-src
+          path: ${{ runner.temp }}/build-patches-src
           persist-credentials: false
 
       - name: Apply secure TCP timeout fallback patch
         shell: bash
         run: |
-          patch_file="build-patches-src/patches/secure-tcp-read-timeout-fallback.patch"
+          patch_file="$RUNNER_TEMP/build-patches-src/patches/secure-tcp-read-timeout-fallback.patch"
           marker="No key exchange from the rendezvous server"
           if git apply --check "$patch_file"; then
             git apply "$patch_file"
@@ -331,7 +331,19 @@ jobs:
           $dist = Join-Path $PWD 'dist'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           $outputExe = Join-Path $dist "rustdesk-$version-x86_64-portable.exe"
-          Copy-Item -Force $packer.FullName $outputExe
+          # A freshly built exe can be briefly locked by antivirus scanning on
+          # the runner; retry instead of failing the staging step.
+          $copied = $false
+          for ($try = 1; $try -le 5 -and -not $copied; $try++) {
+            try {
+              Copy-Item -Force $packer.FullName $outputExe
+              $copied = $true
+            } catch {
+              Write-Host "Copy attempt $try failed: $_"
+              Start-Sleep -Seconds 3
+            }
+          }
+          if (-not $copied) { throw "Could not copy portable packer to $outputExe" }
           $hash = (Get-FileHash $outputExe -Algorithm SHA256).Hash
           Set-Content -Path (Join-Path $dist 'SHA256SUMS.txt') -Value "$hash  $(Split-Path $outputExe -Leaf)" -Encoding ascii
           $buildInfo = @(
@@ -341,7 +353,7 @@ jobs:
             "Flutter: $env:FLUTTER_WINDOWS_VERSION"
             "Rust: $env:RUST_VERSION"
             "Network: upstream public rendezvous/relay servers (default RustDesk configuration)"
-            "Fix included: patches/secure-tcp-read-timeout-fallback.patch — a rendezvous server that never opens the key exchange (e.g. open-source hbbs) no longer aborts the connection with 'Failed to secure tcp: deadline has elapsed'; the client falls back to the pre-exchange flow."
+            "Fix included: patches/secure-tcp-read-timeout-fallback.patch - a rendezvous server that never opens the key exchange (e.g. open-source hbbs) no longer aborts the connection with 'Failed to secure tcp: deadline has elapsed'; the client falls back to the pre-exchange flow."
             "This is an unsigned, self-extracting portable build."
           )
           Set-Content -Path (Join-Path $dist 'BUILD-INFO.txt') -Value $buildInfo -Encoding utf8
